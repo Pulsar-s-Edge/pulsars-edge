@@ -30,9 +30,9 @@ namespace Content.Shared.Preferences
         private static readonly Regex RestrictedNameRegex = new(@"[^A-Za-z0-9 '\-]");
         private static readonly Regex ICNameCaseRegex = new(@"^(?<word>\w)|\b(?<word>\w)(?=\w*$)");
 
-        public const int MaxNameLength = 32;
-        public const int MaxLoadoutNameLength = 32;
-        public const int MaxDescLength = 512;
+        public const int MaxNameLength = 32; // TODO
+        public const int MaxLoadoutNameLength = 32; // TODO
+        public const int MaxDescLength = 512; // TODO
 
         public const int DefaultBalance = 75000;
 
@@ -563,9 +563,9 @@ namespace Content.Shared.Preferences
             {
                 name = GetName(Species, gender);
             }
-            else if (Name.Length > MaxNameLength)
+            else if (Name.Length > MaxNameLength) // TODO
             {
-                name = Name[..MaxNameLength];
+                name = Name[..MaxNameLength]; // TODO
             }
             else
             {
@@ -599,9 +599,9 @@ namespace Content.Shared.Preferences
             }
 
             string flavortext;
-            if (FlavorText.Length > MaxDescLength)
+            if (FlavorText.Length > MaxDescLength) // TODO
             {
-                flavortext = FormattedMessage.RemoveMarkupOrThrow(FlavorText)[..MaxDescLength];
+                flavortext = FormattedMessage.RemoveMarkupOrThrow(FlavorText)[..MaxDescLength]; // TODO
             }
             else
             {
