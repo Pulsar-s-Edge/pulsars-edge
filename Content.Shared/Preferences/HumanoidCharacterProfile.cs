@@ -563,9 +563,9 @@ namespace Content.Shared.Preferences
             {
                 name = GetName(Species, gender);
             }
-            else if (Name.Length > configManager.GetCVar(CCVars.MaxNameLength)) // TODO DONE
+            else if (Name.Length > configManager.GetCVar(CCVars.MaxNameLength))
             {
-                name = Name[..configManager.GetCVar(CCVars.MaxNameLength)]; // TODO DONE
+                name = Name[..configManager.GetCVar(CCVars.MaxNameLength)];
             }
             else
             {
@@ -599,9 +599,9 @@ namespace Content.Shared.Preferences
             }
 
             string flavortext;
-            if (FlavorText.Length > configManager.GetCVar(CCVars.MaxDescLength)) // TODO DOME
+            if (FlavorText.Length > configManager.GetCVar(CCVars.MaxDescLength))
             {
-                flavortext = FormattedMessage.RemoveMarkupOrThrow(FlavorText)[..configManager.GetCVar(CCVars.MaxDescLength)]; // TODO DONE
+                flavortext = FormattedMessage.RemoveMarkupOrThrow(FlavorText)[..configManager.GetCVar(CCVars.MaxDescLength)];
             }
             else
             {
