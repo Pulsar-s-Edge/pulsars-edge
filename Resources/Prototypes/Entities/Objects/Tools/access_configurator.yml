@@ -131,6 +131,8 @@
     - NuclearOperative
     - SyndicateAgent
     - Wizard
+    - GenpopEnter
+    - GenpopLeave
     - USSPCommand # Mono
     - USSPHigh # Mono
     - USSP # Mono
