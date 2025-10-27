@@ -1,26 +1,12 @@
-// SPDX-FileCopyrightText: 2022 keronshb
-// SPDX-FileCopyrightText: 2023 AJCM-git
-// SPDX-FileCopyrightText: 2023 Leon Friedrich
-// SPDX-FileCopyrightText: 2023 Visne
-// SPDX-FileCopyrightText: 2024 Ed
-// SPDX-FileCopyrightText: 2024 Emisse
-// SPDX-FileCopyrightText: 2024 Kara
-// SPDX-FileCopyrightText: 2024 Mervill
-// SPDX-FileCopyrightText: 2024 TemporalOroboros
-// SPDX-FileCopyrightText: 2024 TinManTim
-// SPDX-FileCopyrightText: 2024 lzk
-// SPDX-FileCopyrightText: 2024 metalgearsloth
-// SPDX-FileCopyrightText: 2025 Ilya246
-//
-// SPDX-License-Identifier: AGPL-3.0-or-later
-
 using System.Linq;
+using System.Numerics;
 using Content.Server.Beam;
 using Content.Server.Beam.Components;
 using Content.Server.Lightning.Components;
 using Content.Shared.Lightning;
 using Robust.Server.GameObjects;
 using Robust.Shared.Prototypes; // Mono
+using Robust.Shared.Map;
 using Robust.Shared.Random;
 
 namespace Content.Server.Lightning;
@@ -65,26 +51,72 @@ public sealed class LightningSystem : SharedLightningSystem
     /// <param name="target">Where the lightning fires to</param>
     /// <param name="lightningPrototype">The prototype for the lightning to be created</param>
     /// <param name="triggerLightningEvents">if the lightnings being fired should trigger lightning events.</param>
-    public void ShootLightning(EntityUid user, EntityUid target, string lightningPrototype = "Lightning", bool triggerLightningEvents = true)
-    {
-        // Mono
-        EntProtoId? spawnOnHit = null;
-        var proto = _proto.Index(lightningPrototype);
-        if (proto.TryGetComponent<LightningComponent>(out var lightningComp, EntityManager.ComponentFactory))
-            spawnOnHit = lightningComp.SpawnOnHit;
-
-        ShootLightning(user, target, lightningPrototype, triggerLightningEvents);
-    }
-
-    // Mono - for optimisation purposes
-    private void ShootLightning(EntityUid user, EntityUid target, EntProtoId? spawnOnHit, string lightningPrototype = "Lightning", bool triggerLightningEvents = true)
+    /// <param name="canExplode">Whether this lightning can trigger explosions.</param>
+    public void ShootLightning(EntityUid user, EntityUid target, string lightningPrototype = "Lightning", bool triggerLightningEvents = true, bool canExplode = true)
     {
         var spriteState = LightningRandomizer();
         _beam.TryCreateBeam(user, target, lightningPrototype, spriteState);
 
         if (triggerLightningEvents) // we don't want certain prototypes to trigger lightning level events
         {
-            var ev = new HitByLightningEvent(user, target);
+            var ev = new HitByLightningEvent(user, target, canExplode);
+            RaiseLocalEvent(target, ref ev);
+        }
+    }
+
+    /// <summary>
+    /// Fires lightning from user to coordinates
+    /// </summary>
+    /// <param name="user">Where the lightning fires from</param>
+    /// <param name="targetCoordinates">Where the lightning fires to</param>
+    /// <param name="lightningPrototype">The prototype for the lightning to be created</param>
+    public void ShootLightning(EntityUid user, MapCoordinates targetCoordinates, string lightningPrototype = "Lightning")
+    {
+        var spriteState = LightningRandomizer();
+        _beam.TryCreateBeam(user, targetCoordinates, lightningPrototype, spriteState);
+    }
+
+    /// <summary>
+    /// Fires lightning from coordinates to target
+    /// </summary>
+    /// <param name="coordinates">Where the lightning fires from</param>
+    /// <param name="target">Where the lightning fires to</param>
+    /// <param name="lightningPrototype">The prototype for the lightning to be created</param>
+    /// <param name="triggerLightningEvents">if the lightnings being fired should trigger lightning events.</param>
+    /// <param name="canExplode">Whether this lightning can trigger explosions.</param>
+    public void ShootLightning(MapCoordinates coordinates, EntityUid target, string lightningPrototype = "Lightning", bool triggerLightningEvents = true, bool canExplode = true)
+    {
+        var spriteState = LightningRandomizer();
+        _beam.TryCreateBeam(coordinates, target, lightningPrototype, spriteState);
+
+        if (triggerLightningEvents) // we don't want certain prototypes to trigger lightning level events
+        {
+            var ev = new HitByLightningEvent(null, target, canExplode);
+            RaiseLocalEvent(target, ref ev);
+        }
+    }
+
+    /// <summary>
+    /// Fires lightning from coordinates to other coordinates
+    /// </summary>
+    /// <param name="coordinates">Where the lightning fires from</param>
+    /// <param name="targetCoordinates">Where the lightning fires to</param>
+    /// <param name="lightningPrototype">The prototype for the lightning to be created</param>
+    public void ShootLightning(MapCoordinates coordinates, MapCoordinates targetCoordinates, string lightningPrototype = "Lightning")
+    {
+        var spriteState = LightningRandomizer();
+        _beam.TryCreateBeam(coordinates, targetCoordinates, lightningPrototype, spriteState);
+    }
+
+    // Mono - for optimisation purposes
+    private void ShootLightning(EntityUid user, EntityUid target, EntProtoId? spawnOnHit, string lightningPrototype = "Lightning", bool triggerLightningEvents = true, bool canExplode = true)
+    {
+        var spriteState = LightningRandomizer();
+        _beam.TryCreateBeam(user, target, lightningPrototype, spriteState);
+
+        if (triggerLightningEvents) // we don't want certain prototypes to trigger lightning level events
+        {
+            var ev = new HitByLightningEvent(user, target, canExplode);
             RaiseLocalEvent(target, ref ev);
         }
 
@@ -92,6 +124,84 @@ public sealed class LightningSystem : SharedLightningSystem
             Spawn(spawnOnHit.Value, _transform.GetMapCoordinates(target));
     }
 
+//PE CHANGE STARTS HERE
+    /// <summary>
+    /// Looks for objects with a LightningTarget component in the radius, prioritizes them, and hits the highest priority targets with lightning.
+    /// </summary>
+    /// <param name="coordinates">Where the lightning fires from</param>
+    /// <param name="range">Targets selection radius</param>
+    /// <param name="boltCount">Number of lightning bolts</param>
+    /// <param name="lightningPrototype">The prototype for the lightning to be created</param>
+    /// <param name="arcDepth">how many times to recursively fire lightning bolts from the target points of the first shot.</param>
+    /// <param name="triggerLightningEvents">if the lightnings being fired should trigger lightning events.</param>
+    /// <param name="hitCoordsChance">Chance for lightning to strike random coordinates instead of an entity.</param>
+    /// <param name="canExplode">Whether this lightning can trigger explosions.</param>
+    /// <param name="user">The entity that is shooting lightning.</param>
+    public void ShootRandomLightnings(
+        MapCoordinates coordinates,
+        float range,
+        int boltCount,
+        string lightningPrototype = "Lightning",
+        int arcDepth = 0,
+        bool triggerLightningEvents = true,
+        float hitCoordsChance = 0f,
+        bool canExplode = true,
+        EntityUid? user = null)
+    {
+        //TODO: add support to different priority target tablem for different lightning types
+        //TODO: Remove Hardcode LightningTargetComponent (this should be a parameter of the SharedLightningComponent)
+        //TODO: This is still pretty bad for perf but better than before and at least it doesn't re-allocate
+        // several hashsets every time
+
+        var targets = _lookup.GetEntitiesInRange<LightningTargetComponent>(coordinates, range).ToList();
+        _random.Shuffle(targets);
+        targets.Sort((x, y) => y.Comp.Priority.CompareTo(x.Comp.Priority));
+
+        int shootedCount = 0;
+        int count = -1;
+        int mobLightningResistance = 2;
+        while (shootedCount < boltCount)
+        {
+            count++;
+            var outOfRange = count >= targets.Count ? true : false;
+            var targetLightningResistance = outOfRange ? 0 : targets[count].Comp.LightningResistance;
+
+            if (_random.Prob(hitCoordsChance) && targetLightningResistance <= mobLightningResistance)
+            {
+                var targetCoordinate = coordinates.Offset(_random.NextVector2(range, range));
+
+                if (user != null)
+                    ShootLightning(user.Value, targetCoordinate, lightningPrototype);
+                else
+                    ShootLightning(coordinates, targetCoordinate, lightningPrototype);
+
+                if (arcDepth > 0)
+                {
+                    ShootRandomLightnings(targetCoordinate, range, 1, lightningPrototype, arcDepth - 1, triggerLightningEvents, hitCoordsChance, canExplode, user);
+                }
+
+                shootedCount++;
+                continue;
+            }
+
+            if (outOfRange) { break; }
+
+            var curTarget = targets[count];
+            if (!_random.Prob(curTarget.Comp.HitProbability)) //Chance to ignore target
+                continue;
+
+            if (user != null)
+                ShootLightning(user.Value, targets[count].Owner, lightningPrototype, triggerLightningEvents, canExplode);
+            else
+                ShootLightning(coordinates, targets[count].Owner, lightningPrototype, triggerLightningEvents, canExplode);
+
+            if (arcDepth - targetLightningResistance > 0)
+            {
+                ShootRandomLightnings(targets[count].Owner, range, 1, lightningPrototype, arcDepth - targetLightningResistance, triggerLightningEvents, hitCoordsChance);
+            }
+            shootedCount++;
+        }
+    }
 
     /// <summary>
     /// Looks for objects with a LightningTarget component in the radius, prioritizes them, and hits the highest priority targets with lightning.
@@ -102,55 +212,20 @@ public sealed class LightningSystem : SharedLightningSystem
     /// <param name="lightningPrototype">The prototype for the lightning to be created</param>
     /// <param name="arcDepth">how many times to recursively fire lightning bolts from the target points of the first shot.</param>
     /// <param name="triggerLightningEvents">if the lightnings being fired should trigger lightning events.</param>
-    public void ShootRandomLightnings(EntityUid user, float range, int boltCount, string lightningPrototype = "Lightning", int arcDepth = 0, bool triggerLightningEvents = true)
+    /// <param name="hitCoordsChance">Chance for lightning to strike random coordinates instead of an entity.</param>
+    /// <param name="canExplode">Whether this lightning can trigger explosions.</param>
+    public void ShootRandomLightnings(EntityUid user, float range, int boltCount, string lightningPrototype = "Lightning", int arcDepth = 0, bool triggerLightningEvents = true, float hitCoordsChance = 0f, bool canExplode = true)
     {
-        // Mono
-        EntProtoId? spawnOnHit = null;
-        var proto = _proto.Index(lightningPrototype);
-        if (proto.TryGetComponent<LightningComponent>(out var lightningComp, EntityManager.ComponentFactory))
-            spawnOnHit = lightningComp.SpawnOnHit;
-
-        ShootRandomLightnings(user, range, boltCount, spawnOnHit, lightningPrototype, arcDepth, triggerLightningEvents);
-    }
-
-    // Mono - for optimisation purposes
-    private void ShootRandomLightnings(EntityUid user, float range, int boltCount, EntProtoId? spawnOnHit, string lightningPrototype = "Lightning", int arcDepth = 0, bool triggerLightningEvents = true)
-    {
-        //TODO: add support to different priority target tablem for different lightning types
-        //TODO: Remove Hardcode LightningTargetComponent (this should be a parameter of the SharedLightningComponent)
-        //TODO: This is still pretty bad for perf but better than before and at least it doesn't re-allocate
-        // several hashsets every time
-
-        var targets = _lookup.GetEntitiesInRange<LightningTargetComponent>(_transform.GetMapCoordinates(user), range).ToList();
-        _random.Shuffle(targets);
-        targets.Sort((x, y) => y.Comp.Priority.CompareTo(x.Comp.Priority));
-
-        int shootedCount = 0;
-        int count = -1;
-        while(shootedCount < boltCount)
-        {
-            count++;
-
-            if (count >= targets.Count) { break; }
-
-            var curTarget = targets[count];
-            if (!_random.Prob(curTarget.Comp.HitProbability)) //Chance to ignore target
-                continue;
-
-            ShootLightning(user, targets[count].Owner, spawnOnHit, lightningPrototype, triggerLightningEvents);
-            if (arcDepth - targets[count].Comp.LightningResistance > 0)
-            {
-                ShootRandomLightnings(targets[count].Owner, range, 1, spawnOnHit, lightningPrototype, arcDepth - targets[count].Comp.LightningResistance, triggerLightningEvents);
-            }
-            shootedCount++;
-        }
+        ShootRandomLightnings(_transform.GetMapCoordinates(user), range, boltCount, lightningPrototype, arcDepth, triggerLightningEvents, hitCoordsChance, canExplode, user);
     }
 }
+//PE CHANGE ENDS HERE
 
 /// <summary>
 /// Raised directed on the target when an entity becomes the target of a lightning strike (not when touched)
 /// </summary>
 /// <param name="Source">The entity that created the lightning</param>
 /// <param name="Target">The entity that was struck by lightning.</param>
+/// <param name="CanExplode">Whether this event can trigger explosions.</param>
 [ByRefEvent]
-public readonly record struct HitByLightningEvent(EntityUid Source, EntityUid Target);
+public readonly record struct HitByLightningEvent(EntityUid? Source, EntityUid Target, bool CanExplode); // imp - added CanExplode
